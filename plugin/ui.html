@@ -1,0 +1,38 @@
+<style>
+  body { font-family: Inter, Arial, sans-serif; font-size: 12px; margin: 12px; color: #222; }
+  button { padding: 6px 12px; margin-right: 6px; cursor: pointer; }
+  textarea { width: 100%; height: 220px; font-family: monospace; font-size: 11px; margin-top: 8px; }
+  #status { margin-top: 6px; color: #555; }
+</style>
+<p>Select frames/shapes (or nothing = whole page), then click Run.</p>
+<label><input type="checkbox" id="nested"> Include all nested layers</label><br><br>
+<button id="run">Run</button>
+<button id="dl" disabled>Download CSV</button>
+<button id="copy" disabled>Copy</button>
+<div id="status"></div>
+<textarea id="out" readonly></textarea>
+<script>
+  let csv = "", page = "page";
+  document.getElementById("run").onclick = () =>
+    parent.postMessage({ pluginMessage: { type: "run", nested: document.getElementById("nested").checked } }, "*");
+  onmessage = (e) => {
+    const m = e.data.pluginMessage;
+    if (!m || m.type !== "csv") return;
+    csv = m.csv; page = m.page;
+    document.getElementById("out").value = csv;
+    document.getElementById("status").textContent = m.count + " shapes found.";
+    document.getElementById("dl").disabled = false;
+    document.getElementById("copy").disabled = false;
+  };
+  document.getElementById("dl").onclick = () => {
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = page.replace(/[^\w-]+/g, "_") + "_coordinates.csv";
+    a.click();
+  };
+  document.getElementById("copy").onclick = () => {
+    const t = document.getElementById("out"); t.select(); document.execCommand("copy");
+    document.getElementById("status").textContent = "Copied — paste into Excel.";
+  };
+</script>

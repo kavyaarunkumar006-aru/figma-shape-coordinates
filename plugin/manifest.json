@@ -1,0 +1,10 @@
+{
+  "name": "Shape Coordinates to Excel",
+  "id":  "1692837626369334200",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}
