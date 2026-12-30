@@ -1,38 +1,190 @@
+<!DOCTYPE html>
 <style>
-  body { font-family: Inter, Arial, sans-serif; font-size: 12px; margin: 12px; color: #222; }
-  button { padding: 6px 12px; margin-right: 6px; cursor: pointer; }
-  textarea { width: 100%; height: 220px; font-family: monospace; font-size: 11px; margin-top: 8px; }
-  #status { margin-top: 6px; color: #555; }
+  :root {
+    --bg: var(--figma-color-bg, #fff); --bg2: var(--figma-color-bg-secondary, #f5f5f5);
+    --text: var(--figma-color-text, #1e1e1e); --text2: var(--figma-color-text-secondary, #666);
+    --line: var(--figma-color-border, #e0e0e0); --brand: var(--figma-color-bg-brand, #0d7fe0);
+    --onbrand: var(--figma-color-text-onbrand, #fff); --bad: var(--figma-color-text-danger, #c2200a);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+         font: 12px/1.45 Inter, "Segoe UI", Arial, sans-serif; }
+  [hidden] { display: none !important; }
+  nav { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; color: var(--text2); }
+  nav button[aria-selected="true"] { background: var(--bg2); color: var(--text); font-weight: 600; }
+  section { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  p { margin: 0; color: var(--text2); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; min-height: 28px; padding: 4px 12px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  button.main { background: var(--brand); border-color: var(--brand); color: var(--onbrand); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  select { font: inherit; flex: 1; min-width: 0; height: 28px; border-radius: 6px; padding: 0 6px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  label { display: flex; gap: 6px; align-items: center; }
+  .status { min-height: 17px; font-weight: 600; }
+  .status.error { color: var(--bad); }
+  .table { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font: inherit; color: inherit; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--bg2); font-weight: 600; white-space: nowrap; }
+  th:nth-last-child(-n+4) { text-align: right; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td .sub { color: var(--text2); }
+  td button { border: 0; padding: 0; min-height: 0; background: none; text-align: left; text-decoration: underline; }
+  .empty { padding: 24px 16px; text-align: center; color: var(--text2); }
 </style>
-<p>Select frames/shapes (or nothing = whole page), then click Run.</p>
-<label><input type="checkbox" id="nested"> Include all nested layers</label><br><br>
-<button id="run">Run</button>
-<button id="dl" disabled>Download CSV</button>
-<button id="copy" disabled>Copy</button>
-<div id="status"></div>
-<textarea id="out" readonly></textarea>
+
+<nav role="tablist">
+  <button role="tab" id="tab-export" aria-selected="true">Export</button>
+  <button role="tab" id="tab-compare" aria-selected="false">Compare</button>
+</nav>
+
+<section id="export">
+  <p>Select frames or shapes, or nothing for the whole page.</p>
+  <label><input type="checkbox" id="nested"> Include all nested layers</label>
+  <div class="row">
+    <button class="main" id="run">Run</button>
+    <button data-out="download" disabled>Download CSV</button>
+    <button data-out="copy" disabled>Copy</button>
+  </div>
+  <div class="status" role="status"></div>
+  <div class="table"><div class="empty">Click Run to list the layers.</div></div>
+</section>
+
+<section id="compare" hidden>
+  <p>Save a snapshot now. After the design changes, compare to see only what is different.</p>
+  <div class="row"><button id="save">Save snapshot</button></div>
+  <div class="row">
+    <select id="snaps" aria-label="Snapshot"></select>
+    <button id="del" disabled>Delete</button>
+  </div>
+  <div class="row">
+    <button class="main" id="cmp" disabled>Compare</button>
+    <button data-out="download" disabled>Download CSV</button>
+    <button data-out="copy" disabled>Copy</button>
+  </div>
+  <div class="status" role="status"></div>
+  <div class="table"><div class="empty">Changes will be listed here.</div></div>
+</section>
+
 <script>
-  let csv = "", page = "page";
-  document.getElementById("run").onclick = () =>
-    parent.postMessage({ pluginMessage: { type: "run", nested: document.getElementById("nested").checked } }, "*");
+  const $ = id => document.getElementById(id);
+  const send = m => parent.postMessage({ pluginMessage: m }, "*");
+  const MAX_ROWS = 500;                       // shown in the window; exports have all rows
+  let tab = "export", asked = "export", deleting = false;
+  const result = { export: null, compare: null };
+
+  function status(where, text, bad) {
+    const el = $(where).querySelector(".status");
+    el.textContent = text; el.classList.toggle("error", !!bad);
+  }
+  function openTab(name) {
+    tab = name;
+    for (const t of ["export", "compare"]) {
+      $(t).hidden = t !== name; $("tab-" + t).setAttribute("aria-selected", t === name);
+    }
+    if (name === "compare") send({ type: "list" });
+  }
+  $("tab-export").onclick = () => openTab("export");
+  $("tab-compare").onclick = () => openTab("compare");
+
+  function ask(where, msg, text) { asked = where; status(where, text); send(msg); }
+  $("run").onclick = () => ask("export", { type: "run", nested: $("nested").checked }, "Reading layers...");
+  $("save").onclick = () => ask("compare", { type: "save" }, "Saving...");
+  $("cmp").onclick = () => { resetDelete(); ask("compare", { type: "compare", key: $("snaps").value }, "Comparing..."); };
+  function resetDelete() { deleting = false; $("del").textContent = "Delete"; }
+  $("snaps").onchange = resetDelete;
+  $("del").onclick = () => {
+    if (!deleting) { deleting = true; $("del").textContent = "Confirm delete"; return; }
+    resetDelete(); ask("compare", { type: "delete", key: $("snaps").value }, "Snapshot deleted.");
+  };
+
+  function td(tr, text, cls) {
+    const c = tr.insertCell(); c.textContent = text; if (cls) c.className = cls; return c;
+  }
+  function table(where, heads, rows, draw, empty) {
+    const box = $(where).querySelector(".table"); box.textContent = "";
+    if (!rows.length) {
+      const d = document.createElement("div"); d.className = "empty"; d.textContent = empty; box.append(d); return;
+    }
+    const t = document.createElement("table"), hr = t.createTHead().insertRow(), body = t.createTBody();
+    for (const h of heads) { const th = document.createElement("th"); th.textContent = h; hr.append(th); }
+    rows.slice(0, MAX_ROWS).forEach((r, i) => draw(body.insertRow(), r, i));
+    box.append(t);
+    if (rows.length > MAX_ROWS) {
+      const d = document.createElement("div"); d.className = "empty";
+      d.textContent = "Showing the first " + MAX_ROWS + " of " + rows.length + ". Download or Copy has all of them."; box.append(d);
+    }
+  }
+  function ready(where, m) {
+    result[where] = m;
+    $(where).querySelectorAll("[data-out]").forEach(b => { b.disabled = !m.rows.length; });
+  }
+  const step = (a, b) => a === b || a === "" || b === "" ? String(b === "" ? a : b) : a + " \u2192 " + b;
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
   onmessage = (e) => {
     const m = e.data.pluginMessage;
-    if (!m || m.type !== "csv") return;
-    csv = m.csv; page = m.page;
-    document.getElementById("out").value = csv;
-    document.getElementById("status").textContent = m.count + " shapes found.";
-    document.getElementById("dl").disabled = false;
-    document.getElementById("copy").disabled = false;
+    if (!m) return;
+    if (m.type === "error") status(asked, m.text, true);
+    if (m.type === "saved") status("compare", "Snapshot saved with " + plural(m.count, "layer") + ".");
+    if (m.type === "snapshots") {
+      const s = $("snaps"), keep = m.pick || s.value; s.textContent = "";
+      for (const x of m.list) {
+        const when = new Date(x.date).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        s.add(new Option(when + " \u2013 " + x.label + " (" + x.file + ", " + x.page + ")", x.key));
+      }
+      if (!m.list.length) s.add(new Option("No snapshots yet", ""));
+      if (m.list.some(x => x.key === keep)) s.value = keep;
+      $("cmp").disabled = $("del").disabled = s.disabled = !m.list.length;
+      resetDelete();
+    }
+    if (m.type === "exported") {
+      ready("export", m); status("export", plural(m.rows.length, "layer") + " found.");
+      table("export", ["Layer", "X", "Y", "W", "H"], m.rows, (tr, r) => {
+        const c = td(tr, r[2]), sub = document.createElement("div");
+        sub.className = "sub"; sub.textContent = "in " + r[1]; c.append(sub);
+        for (const v of r.slice(4, 8)) td(tr, v, "n");
+      }, "There are no visible layers here.");
+    }
+    if (m.type === "compared") {
+      ready("compare", m);
+      status("compare", m.rows.length ? plural(m.rows.length, "change") + " in " + plural(m.checked, "layer") + "." : "No changes.");
+      table("compare", ["Change", "Layer", "X", "Y", "W", "H"], m.rows, (tr, r, i) => {
+        td(tr, r[0]);
+        const c = td(tr, ""), id = m.items[i].id;
+        const name = document.createElement(id ? "button" : "span"); name.textContent = r[3]; c.append(name);
+        if (id) { name.title = "Show this layer"; name.onclick = () => { asked = "compare"; send({ type: "show", id }); }; }
+        const sub = document.createElement("div"); sub.className = "sub";
+        sub.textContent = (r[4] ? "was " + r[4] + ", " : "") + "in " + r[2]; c.append(sub);
+        for (let k = 6; k < 14; k += 2) td(tr, step(r[k], r[k + 1]), "n");
+      }, "Every layer has the same position and size as in the snapshot.");
+    }
   };
-  document.getElementById("dl").onclick = () => {
-    const blob = new Blob(["\ufeff" + csv], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = page.replace(/[^\w-]+/g, "_") + "_coordinates.csv";
-    a.click();
-  };
-  document.getElementById("copy").onclick = () => {
-    const t = document.getElementById("out"); t.select(); document.execCommand("copy");
-    document.getElementById("status").textContent = "Copied — paste into Excel.";
-  };
+
+  // Text that starts like a formula gets a leading ' so a spreadsheet shows it as text.
+  const safe = v => typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : String(v);
+  const csvCell = v => { const s = safe(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const tabCell = v => safe(v).replace(/[\t\r\n]+/g, " ").replace(/^"/, "'\"");
+  const lines = (m, cell, sep) => [m.head, ...m.rows].map(r => r.map(cell).join(sep)).join("\r\n");
+
+  document.querySelectorAll("[data-out]").forEach(b => b.onclick = () => {
+    const m = result[tab];
+    if (b.dataset.out === "download") {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + lines(m, csvCell, ",")], { type: "text/csv" }));
+      a.download = (m.page.replace(/[^\p{L}\p{N}-]+/gu, "_") || "page") + (tab === "compare" ? "_changes.csv" : "_coordinates.csv");
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } else {
+      const t = document.createElement("textarea");
+      t.value = lines(m, tabCell, "\t"); t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.append(t); t.select();
+      const ok = document.execCommand("copy"); t.remove();
+      status(tab, ok ? "Copied. Paste into Excel at cell A1." : "Copy was blocked. Use Download CSV instead.", !ok);
+    }
+  });
 </script>
