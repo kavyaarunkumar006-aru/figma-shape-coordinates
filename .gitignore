@@ -1,0 +1,9 @@
+# Exports can contain private design data
+*.csv
+*.xlsx
+figma_export.xml
+
+# Secrets
+.env
+
+__pycache__/
