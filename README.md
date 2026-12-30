@@ -1,6 +1,6 @@
 # Shape Coordinates to Excel
 
-Export the position and size of every layer in a Figma design to a spreadsheet.
+Export the position and size of every layer in a Figma design to a spreadsheet, and see exactly what changed between two versions.
 
 There are two ways to use it:
 
@@ -25,6 +25,16 @@ One row per layer: screen, parent frame, layer name, type, X, Y, width, height a
 3. Tick **Include all nested layers** if you need every small shape.
 4. Click **Run**, then **Download CSV** or **Copy**.
 
+### See what changed
+
+1. Open the **Compare** tab and click **Save snapshot** before the design changes.
+2. Later, choose the snapshot and click **Compare**.
+3. The plugin lists only the layers that were moved, resized, renamed, added, removed or put in a different frame, with old and new values. Click a layer name to jump to it.
+
+To compare a copy of a frame with the original, save a snapshot of the original, select the copy and click **Compare**.
+
+Snapshots are stored by Figma on your own computer, so other people can't see them. Compare checks position, size and name, not colours or text.
+
 The plugin works offline and sends no data anywhere.
 
 To run it from this repo, open the Figma desktop app and choose **Plugins > Development > Import plugin from manifest**, then select `plugin/manifest.json`.
@@ -44,10 +54,6 @@ It needs Python 3 and nothing else.
 3. Paste the file link, paste the token, and choose whether to include nested layers.
 
 The script saves `figma_export.xlsx` and `figma_export.xml` in your home folder. It never saves the token.
-
-## Known limitation
-
-If a layer name starts with `=`, Excel can treat it as a formula when it opens the plugin's CSV.
 
 ## Authors
 
